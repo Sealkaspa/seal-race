@@ -1,0 +1,40 @@
+# Race on Kaspa on mainnet: every move, emote and chat line a mainnet transaction, real-KAS deposits, and Shop
+# purchases paid to the Kaspa Dollar fund by plain payments. Laid over docker-compose.yml:
+#   docker compose -f deploy/docker-compose.yml -f deploy/compose.mainnet.yml up -d --build
+# Needs a synced mainnet node with --utxoindex and wRPC JSON (deploy/node-mainnet.compose.yml) and deploy/.env with
+# at least SEAL_RACE_ID_SECRET, SEAL_RACE_ALLOWED_ORIGINS and SEAL_RACE_PUBLIC_URL.
+# The switches are fixed here for the client build and the server alike, so the two never differ.
+services:
+  seal-race:
+    build:
+      args:
+        WALLET_REQUIRED: "1"
+        ON_CHAIN: "1"
+        SHOP_CONTRACT: "0"
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      SEAL_RACE_KASPA_NETWORK: mainnet
+      # no play without a wallet; every racer races on a deposit, every move a record
+      SEAL_RACE_WALLET_REQUIRED: "1"
+      SEAL_RACE_ON_CHAIN: "1"
+      SEAL_RACE_CHAT_ON_CHAIN: "1"
+      # the keyless refund sweep: never off while deposits can be made
+      SEAL_RACE_CHAIN_SWEEP: "1"
+      # Shop: plain payments to SEAL_RACE_SHOP_ADDRESS; the Shop covenant is not used on mainnet
+      SEAL_RACE_SHOP_CONTRACT: "0"
+      SEAL_RACE_TRY_ON: "0"
+      # the Kaspa Dollar fund (packages/contracts/shop/v1/networks.json, mainnet.fundAddress)
+      SEAL_RACE_SHOP_ADDRESS: "${SEAL_RACE_SHOP_ADDRESS:-kaspa:qpy0rvs9mkfa66vnhre4dwsc4c0nu8jhvk0jlfzvq7x8pejjezpujpyrwecl6}"
+      SEAL_RACE_NODE_WRPC: "${SEAL_RACE_NODE_WRPC:-ws://seal-race-kaspad-mainnet:18110}"
+      # no sponsor wallet: it would need a funded hot key on the server
+      SEAL_RACE_SPONSOR_KEY_FILE: ""
+    networks:
+      - default
+      - seal-race-node
+
+networks:
+  # created by deploy/node-mainnet.compose.yml
+  seal-race-node:
+    external: true

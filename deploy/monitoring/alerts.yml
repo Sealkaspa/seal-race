@@ -1,0 +1,97 @@
+# Seal Race alert rules for Prometheus. List this file under `rule_files:` in prometheus.yml.
+# Severity labels: page, ticket, info. Thresholds come from a local load test: a healthy server
+# steps every tick within 4 ms (see docs/NET_PROTOCOL.md, "Capacity").
+groups:
+  - name: seal-race
+    rules:
+      - alert: SealRaceDown
+        expr: up{job="seal-race"} == 0
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'The seal-race container does not answer /metrics (the game is down or restarting).'
+
+      # Ticks are stepped late: players feel it as corrections and clock jitter.
+      - alert: SealRaceTickLate
+        expr: histogram_quantile(0.99, sum by (le) (rate(seal_race_tick_late_ms_bucket{job="seal-race"}[5m]))) > 33
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'Seal Race steps ticks late: p99 {{ $value }} ms (budget: 2 ticks, 33 ms). The server is overloaded.'
+
+      - alert: SealRaceEventLoopBusy
+        expr: max_over_time(seal_race_event_loop_delay_p99_ms{job="seal-race"}[5m]) > 10 and min_over_time(seal_race_event_loop_delay_p99_ms{job="seal-race"}[5m]) > 10
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'Seal Race event-loop delay p99 above 10 ms for 5 minutes ({{ $value }} ms).'
+
+      - alert: SealRaceNearRoomCap
+        expr: sum(seal_race_rooms{job="seal-race"}) > 0.8 * max(seal_race_rooms_max{job="seal-race"})
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'Seal Race has {{ $value }} rooms open, over 80 % of its cap: new rooms will soon be refused.'
+
+      # The sim is deterministic: any mismatch means a client or server bug (or a tampered client).
+      - alert: SealRaceHashMismatch
+        expr: increase(seal_race_resyncs_total{job="seal-race"}[10m]) > 0 or increase(seal_race_client_hash_mismatches_total{job="seal-race"}[10m]) > 0
+        for: 0m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'A Seal Race client reported a state hash mismatch (resync sent). Check the server log and the client build.'
+
+      - alert: SealRaceRestarted
+        expr: changes(seal_race_process_start_time_seconds{job="seal-race"}[15m]) > 0
+        for: 0m
+        labels: { severity: info }
+        annotations:
+          summary: 'The seal-race server restarted in the last 15 minutes (rooms were closed).'
+
+      - alert: SealRaceSlowClients
+        expr: histogram_quantile(0.5, sum by (le) (rate(seal_race_client_fps_avg_bucket{job="seal-race"}[1h]))) < 40 and sum(rate(seal_race_client_reports_total{job="seal-race"}[1h])) * 3600 >= 20
+        for: 30m
+        labels: { severity: info }
+        annotations:
+          summary: 'Half of the Seal Race players average under 40 fps over the last hour.'
+
+  # Public matchmaking (Quick Race).
+  - name: seal-race-matchmaking
+    rules:
+      # A room never waits more than 90 s below the cap (SEAL_RACE_PUB_HARD_MS), so a p90 above it means the cap or a bug.
+      - alert: SealRaceQuickRaceSlow
+        expr: histogram_quantile(0.9, sum by (le) (rate(seal_race_mm_wait_seconds_bucket{job="seal-race"}[10m]))) > 90
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'Quick Race: 90 % of players wait up to {{ $value }} s from the press to the start (target: under 90 s).'
+
+      # The wait list only fills at the room cap: players are pressing Quick Race and getting no seat.
+      - alert: SealRaceQuickRaceWaitList
+        expr: min_over_time(seal_race_mm_waitlist{job="seal-race"}[2m]) > 0
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'Quick Race: {{ $value }} players have no seat (the server is at its room cap). Time to split the process.'
+
+      # Public rooms that locked but never reached raceStart (emptied at the last moment, or a start that failed).
+      - alert: SealRaceQuickRaceStartFailures
+        expr: |
+          sum(increase(seal_race_mm_start_failed_total{job="seal-race",reason!="shutdown"}[30m]))
+            > 0.1 * sum(increase(seal_race_races_started_total{job="seal-race",kind="public"}[30m]))
+          and sum(increase(seal_race_races_started_total{job="seal-race",kind="public"}[30m])) >= 10
+        for: 0m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'Quick Race: over 10 % of public rooms locked and then never started their race in the last 30 minutes.'
+
+      # People leaving in the last seconds: the countdown or the lobby needs a look.
+      - alert: SealRaceQuickRaceLateLeaves
+        expr: |
+          sum(increase(seal_race_mm_cancels_total{job="seal-race",phase="locked"}[30m]))
+            > 0.2 * sum(increase(seal_race_mm_placed_total{job="seal-race"}[30m]))
+          and sum(increase(seal_race_mm_placed_total{job="seal-race"}[30m])) >= 20
+        for: 30m
+        labels: { severity: info }
+        annotations:
+          summary: 'Quick Race: over 20 % of placed players leave after the lock (in the last 5 s before the start).'

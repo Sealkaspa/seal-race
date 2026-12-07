@@ -1,0 +1,23 @@
+{
+  "name": "@kasseal/seal-race-net",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Seal Race: the network protocol shared by the game server and the client (messages, loadout allowlist, name filter, the networked step and the client rollback core); ./chain: the Race on Kaspa chain library (RaceDeposit binding, payload registry, transaction shapes, signing, vectors).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./chain": "./src/chain/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@kasseal/codec": "workspace:*",
+    "@kasseal/seal-race-sim": "workspace:*",
+    "@noble/curves": "1.9.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.3"
+  }
+}

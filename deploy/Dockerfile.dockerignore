@@ -1,0 +1,21 @@
+# Build context = the repository root. Only the sources the image needs go in.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!packages/seal-race-sim/
+!packages/seal-race-net/
+!packages/codec/
+!packages/txbuilder/
+!packages/contracts/race/v1/artifacts/
+!packages/contracts/shop/v1/artifacts/
+!apps/seal-race/
+!apps/seal-race-server/
+!deploy/build-server.mjs
+**/node_modules
+**/dist
+**/.out
+**/.env
+**/.env.*
+apps/seal-race/assets-src

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>Seal Race · surfaces</title>
+    <style>
+      html, body, #root { margin: 0; height: 100%; background: #0b1f2e; color: #e8f4f6; font: 13px/1.35 system-ui, sans-serif; overflow: hidden; }
+      .bar { position: fixed; left: 12px; top: 10px; display: flex; gap: 6px; flex-wrap: wrap; z-index: 2; }
+      .bar button { background: #12324a; color: #e8f4f6; border: 1px solid #2c5874; border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+      .bar button.on { background: #70c7ba; color: #0b1f2e; border-color: #70c7ba; }
+      .stat { position: fixed; right: 12px; top: 10px; background: rgba(11,31,46,.75); padding: 6px 10px; border-radius: 8px; z-index: 2; font-variant-numeric: tabular-nums; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/surfaces-lab.tsx"></script>
+  </body>
+</html>

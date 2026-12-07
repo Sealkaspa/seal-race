@@ -1,0 +1,21 @@
+{
+  "name": "seal-race",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "dev": "pnpm -C apps/seal-race dev",
+    "dev:server": "pnpm -C apps/seal-race-server dev",
+    "play": "pnpm -C apps/seal-race-server play",
+    "build": "pnpm -C apps/seal-race build",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

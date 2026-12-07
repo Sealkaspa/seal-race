@@ -1,0 +1,27 @@
+{
+  "name": "@kasseal/seal-race-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Seal Race game server: private rooms, Quick Race matchmaking, the lobby and the authoritative race (runs @kasseal/seal-race-sim at 60 Hz); optional Kaspa identity and Race on Kaspa.",
+  "scripts": {
+    "start": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts",
+    "dev": "node --experimental-strip-types --no-warnings=ExperimentalWarning --watch src/main.ts",
+    "dev:chain": "SEAL_RACE_KASPA_NETWORK=testnet-10 SEAL_RACE_ON_CHAIN=1 SEAL_RACE_CHAT_ON_CHAIN=1 SEAL_RACE_SHOP_CONTRACT=1 SEAL_RACE_SHOP_ADDRESS=kaspatest:qqmua2jmyhekvhah333lyycpuehhet83pdlfc4lnqdyq5t3jzh0n7q4z3e0rs SEAL_RACE_DEV_FAKE_NODE=1 SEAL_RACE_KASSEAL_API= SEAL_RACE_KASPA_REST=http://127.0.0.1:9 SEAL_RACE_METRICS_PORT=off SEAL_RACE_TRUST_PROXY=1 node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts",
+    "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "play": "bash scripts/play-local.sh",
+    "race-check": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/bot-clients.ts"
+  },
+  "dependencies": {
+    "@kasseal/seal-race-net": "workspace:*",
+    "@kasseal/seal-race-sim": "workspace:*",
+    "@resvg/resvg-wasm": "^2.6.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "@types/ws": "^8.18.1",
+    "typescript": "^5.9.3"
+  }
+}

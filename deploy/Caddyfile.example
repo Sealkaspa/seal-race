@@ -1,0 +1,51 @@
+# Example Caddy site for a public Seal Race server (TLS, compression, security headers, CSP).
+# Replace play.example.com with your host, and point the reverse_proxy at the game server.
+#
+# CSP notes (checked against the production build):
+#  - 'wasm-unsafe-eval': the Basis (KTX2) transcoder and meshopt compile WebAssembly.
+#  - 'unsafe-eval': the Basis transcoder's embind glue builds functions with `new Function` inside its blob:
+#    workers, which inherit the page's policy. Without it KTX2 textures fail to decode. It can go once the
+#    transcoder is rebuilt with -sDYNAMIC_EXECUTION=0.
+#  - style 'unsafe-inline': React and drei set inline style attributes.
+#  - No third-party origins: the game loads nothing from other hosts.
+# With Race on Kaspa on, the browser also talks to the wallet extensions only (no extra origins).
+play.example.com {
+	# GLB and the Basis wasm compress well; KTX2 is already supercompressed, so it is left out
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type text/*
+			header Content-Type application/json*
+			header Content-Type application/javascript*
+			header Content-Type application/xml*
+			header Content-Type image/svg+xml*
+			header Content-Type application/wasm*
+			header Content-Type model/gltf-binary*
+			header Content-Type model/gltf+json*
+		}
+	}
+
+	# the game speaks over the WebSocket; its HTTP requests are small
+	request_body {
+		max_size 16KiB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		-Server
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "interest-cohort=(), camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self' blob:; connect-src 'self' wss://play.example.com blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	}
+
+	# metrics live on their own port; never answer them here
+	@metrics path /metrics /metrics/*
+	respond @metrics 404
+
+	# share links (/r/<code>, /f/<code>) and cards (/play/og/...) pass through like everything else
+	reverse_proxy 127.0.0.1:5288
+}

@@ -1,0 +1,6 @@
+1. silverc v1.0.0 (3ed973335b59269293564805cc2c58a14595ec03)
+2. Locker 662 B, state span (1, 108), suffix 553 B, template hash c29807f04c596f9c2e06294a0e872d4bc4c3ef2fa14d5a478640fdc1a347f099 (same for two probe states); SIGHASH_ALL 1; SIGHASH_ALL_ANYONECANPAY 129; CLOSE_FEE_CAP 1000000
+3. Shop (tn10) 7629 B, state span (1, 132), suffix 7496 B, template hash 70c664ac43834f3fd969dc474fb02b0c9d1a845017b9a3ab90ba2970b82e1109 (same for two probe states); fund kaspatest:qqmua2jmyhekvhah333lyycpuehhet83pdlfc4lnqdyq5t3jzh0n7q4z3e0rs (PLACEHOLDER); genesis catalogue well formed
+3. Shop (mainnet) 7629 B, state span (1, 132), suffix 7496 B, template hash 427c2e0f9c6388132bacc745bbda368d583788f97d310040646c1f8cc8b31007 (same for two probe states); fund kaspa:qpy0rvs9mkfa66vnhre4dwsc4c0nu8jhvk0jlfzvq7x8pejjezpujpyrwecl6; genesis catalogue well formed
+   BUNDLES 4; BUNDLE_BYTES 6; SOMPI_PER_KAS 100000000; PRICE_MIN_KAS 1; LOCKER_KAS 200000000; LOCKER_VERSION 1; LOCKER_PREFIX_LEN 1; LOCKER_OUT 1; FUND_OUT 2; MAX_OUTPUTS 4; RETIRE_FEE_CAP 5000000; SIGHASH_ALL 1; BUNDLE_CODE 32768; RECEIPT_LEN 40; CATALOGUE_RECORD_LEN 6
+4. vectors: 15 price cases, 4 addresses, 8 catalogue refusals

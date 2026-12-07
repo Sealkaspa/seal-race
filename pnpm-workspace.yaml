@@ -1,0 +1,7 @@
+packages:
+  - apps/seal-race
+  - apps/seal-race-server
+  - packages/seal-race-sim
+  - packages/seal-race-net
+  - packages/codec
+  - packages/txbuilder

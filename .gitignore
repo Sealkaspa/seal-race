@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+# local data: the game server's SQLite file and snapshots, example node data
+apps/seal-race-server/data/
+deploy/data/
+deploy/node-data/
+deploy/.out/
+# dev tools output
+apps/seal-race/.fitlab/
+# the Silverscript compiler checkout (docs/CONTRACTS.md)
+packages/contracts/vendor/

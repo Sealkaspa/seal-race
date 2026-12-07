@@ -1,0 +1,121 @@
+pragma silverscript ^0.1.0;
+
+// Seal Race "Race on Kaspa": RaceDeposit, one player's session deposit. Silverscript v1.0.0. Design:
+// docs/CONTRACTS.md.
+//
+// A player (or the sponsor wallet, for a sponsored first race) pays one ordinary wallet payment of about 0.5 KAS to
+// P2SH(RaceDeposit(state)). The tab then records the player's moves (one transaction per 3 s window) and lobby chat
+// messages by spending the deposit back to itself with a session key, each time paying a capped network fee. The KAS
+// can leave the deposit in exactly four ways, and in every one of them it goes only to miners (a capped network fee)
+// or to the owner's own P2PK address:
+//
+//   record(witness)    the session key, SIGHASH_ALL: the transaction's only input and only output; the output is this
+//                      same script, unbound, holds at least MIN_KEEP and at least the input less RECORD_FEE_CAP. The
+//                      payload (moves or a chat message) is the record; this program never reads it.
+//   withdraw(witness)  the session key, SIGHASH_ALL, at any time: the only input and only output; the output pays the
+//                      owner's P2PK, unbound, at least the input less WITHDRAW_FEE_CAP ("Withdraw rest", top-up, a
+//                      server crash, leaving).
+//   reclaim(ownerIdx)  the owner's own wallet, at any time, without the session key (a lost tab): input ownerIdx (not
+//                      this one) is the owner's P2PK, so the owner signs; the output at this input's own index pays the
+//                      owner's P2PK, unbound, at least this deposit's whole value (the fee comes from the owner's input).
+//   refundExpired()    anyone, keyless, once the DAA score reaches expiryDaa: the only input and only output; the output
+//                      pays the owner's P2PK, unbound, at least the input less REFUND_FEE_CAP. With one
+//                      output the owner's is the only place value can go, so a submitter can keep
+//                      nothing. Needs no key and no keeper: the player's tab, any device, or anyone may submit it.
+//
+// What this guarantees, whoever holds the session key (a stolen key, a malicious script in the tab, the game server):
+//   - nothing is ever paid to any script but this deposit's own (record) and the owner's P2PK (the other three);
+//   - every record keeps at least MIN_KEEP in the deposit, so the most a session key can ever burn in fees is the
+//     deposit's value less MIN_KEEP, and the owner always gets back at least MIN_KEEP less one refund fee cap;
+//   - one deposit per transaction in record, withdraw and refundExpired (exactly one input), and its own output
+//     index in reclaim, so two deposits can never be satisfied by one payment (double satisfaction);
+//   - signatures are SIGHASH_ALL only (65 bytes, hash type 0x01 last): a signature covers this outpoint, every output
+//     and the payload (KIP-24), so it can be replayed on no other deposit, transaction or record.
+// Sponsored deposits: owner = the sponsor wallet's key, so withdraw, reclaim and refundExpired all pay the sponsor;
+// the player's session key can only record (fees to miners) or return the rest to the sponsor. Nothing in a sponsored
+// deposit can ever reach the player.
+//
+// What it cannot guarantee: a deposit created below MIN_KEEP plus the fees of its refund
+// (the creating payment is an ordinary wallet payment, outside this program: the builder refuses it); that a record's
+// payload is a real move (the session key decides what it signs); that records stop at expiryDaa (Silverscript time
+// checks are lower bounds only, so the session key may keep recording after expiry until someone refunds).
+//
+// State (KCC-1 encoded, 92 B at offset 1):
+//   sessionKey   x-only Schnorr key created in the player's tab for this deposit (fresh per deposit)
+//   ownerPk      x-only Schnorr key of the refund address: the player's wallet, or the sponsor wallet
+//   depositId    16 random bytes: one script per deposit, whatever the keys
+//   expiryDaa    DAA score from which anyone may refund (deposit + 864,000, about 24 h at 10 blocks per second)
+contract RaceDeposit(
+    byte[32] initSessionKey,
+    byte[32] initOwnerPk,
+    byte[16] initDepositId,
+    int initExpiryDaa
+) {
+    byte[32] sessionKey = initSessionKey;
+    byte[32] ownerPk = initOwnerPk;
+    byte[16] depositId = initDepositId;
+    int expiryDaa = initExpiryDaa;
+
+    // The floor a record must leave (0.12 KAS; an earlier design had
+    // 0.25 KAS): a session key can burn at most the deposit less this, and every refund of a deposit at the floor is at
+    // least 0.115 KAS, almost 6 times the 0.02 KAS P2PK output floor. A record at the floor has a storage mass of about
+    // 1,640 g (1 input, 1 output: the relaxed rule, C * fee / value^2), below its compute mass, so it still pays the
+    // floor fee (measured in the VM).
+    int constant MIN_KEEP = 12_000_000;
+    // The most network fee one record may take (0.005 KAS). A record measures about 0.0022 KAS at the floor feerate
+    // (measured in the VM), so the cap leaves about twice that for a busy network.
+    int constant RECORD_FEE_CAP = 500_000;
+    // The most network fee the session key's withdraw and the keyless refund may take (0.005 KAS each).
+    int constant WITHDRAW_FEE_CAP = 500_000;
+    int constant REFUND_FEE_CAP = 500_000;
+    // The only signature hash type a session signature may carry (rusty-kaspa sighash_type SIG_HASH_ALL).
+    int constant SIGHASH_ALL = 1;
+    byte[32] constant ZERO32 = byte[32](0x0000000000000000000000000000000000000000000000000000000000000000);
+
+    entry record(byte[] witness) {
+        require(tx.inputs.length == 1);
+        require(tx.outputs.length == 1);
+        // SIGHASH_ALL only: 64 signature bytes and the hash type 0x01 last, so the signature covers the output and
+        // the payload; a NONE or ANYONECANPAY signature would let anyone rewrite the record.
+        require(witness.length == 65);
+        require(unsigned(witness[64]) == SIGHASH_ALL);
+        require(checkSig(sig(byte[65](witness)), pubkey(sessionKey)));
+        require(tx.outputs[0].scriptPubKey == tx.inputs[0].scriptPubKey);
+        require(OpOutputCovenantId(0) == ZERO32);
+        int kept = tx.outputs[0].value;
+        require(kept >= MIN_KEEP);
+        require(kept >= tx.inputs[0].value - RECORD_FEE_CAP);
+    }
+
+    entry withdraw(byte[] witness) {
+        require(tx.inputs.length == 1);
+        require(tx.outputs.length == 1);
+        require(witness.length == 65);
+        require(unsigned(witness[64]) == SIGHASH_ALL);
+        require(checkSig(sig(byte[65](witness)), pubkey(sessionKey)));
+        require(tx.outputs[0].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ownerPk))));
+        require(OpOutputCovenantId(0) == ZERO32);
+        require(tx.outputs[0].value >= tx.inputs[0].value - WITHDRAW_FEE_CAP);
+    }
+
+    entry reclaim(int ownerIdx) {
+        int i = this.activeInputIndex;
+        byte[] payee = byte[](new ScriptPubKeyP2PK(pubkey(ownerPk)));
+        require(ownerIdx >= 0);
+        require(ownerIdx < tx.inputs.length);
+        require(ownerIdx != i);
+        require(tx.inputs[ownerIdx].scriptPubKey == payee);
+        require(tx.outputs[i].scriptPubKey == payee);
+        require(OpOutputCovenantId(i) == ZERO32);
+        require(tx.outputs[i].value >= tx.inputs[i].value);
+    }
+
+    entry refundExpired() {
+        require(tx.daa >= expiryDaa);
+        require(tx.inputs.length == 1);
+        require(tx.outputs.length == 1);
+        require(tx.outputs[0].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ownerPk))));
+        require(OpOutputCovenantId(0) == ZERO32);
+        require(tx.outputs[0].value >= tx.inputs[0].value - REFUND_FEE_CAP);
+    }
+}

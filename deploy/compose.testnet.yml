@@ -1,0 +1,17 @@
+# Race on Kaspa on testnet-10. Laid over docker-compose.yml:
+#   docker compose -f deploy/docker-compose.yml -f deploy/compose.testnet.yml up -d --build
+# The switches come from deploy/.env (see .env.example, "Race on Kaspa"). Needs a synced testnet-10 node with
+# --utxoindex and wRPC JSON (deploy/node-testnet.compose.yml).
+services:
+  seal-race:
+    environment:
+      SEAL_RACE_KASPA_NETWORK: testnet-10
+      SEAL_RACE_NODE_WRPC: "${SEAL_RACE_NODE_WRPC:-ws://seal-race-kaspad-tn10:18210}"
+    networks:
+      - default
+      - seal-race-node
+
+networks:
+  # created by deploy/node-testnet.compose.yml
+  seal-race-node:
+    external: true

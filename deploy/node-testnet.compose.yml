@@ -1,0 +1,47 @@
+# Example: a testnet-10 Kaspa node for the game server (rusty-kaspa, --utxoindex, wRPC JSON on 18210).
+# Run it on its own (docker compose -f deploy/node-testnet.compose.yml up -d) and let it sync before the game
+# server uses it. The game container reaches it by name on the seal-race-node network.
+name: seal-race-node
+services:
+  kaspad:
+    image: supertypo/rusty-kaspad:v2.1.0
+    container_name: seal-race-kaspad-tn10
+    restart: unless-stopped
+    command:
+      - kaspad
+      - --testnet
+      - --netsuffix=10
+      - --utxoindex
+      - --rpclisten-borsh=0.0.0.0:17210
+      - --rpclisten=0.0.0.0:16210
+      # wRPC JSON for the game server (SEAL_RACE_NODE_WRPC=ws://seal-race-kaspad-tn10:18210)
+      - --rpclisten-json=0.0.0.0:18210
+      - --appdir=/app/data
+      - --loglevel=info
+      - --perf-metrics
+      - --disable-upnp
+      - --outpeers=32
+    stop_grace_period: 120s
+    cpus: 4
+    mem_limit: 14g
+    volumes:
+      - ./node-data/tn10:/app/data
+    networks: [seal-race-node]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          /app/kaspactl -a -t 5 -s 127.0.0.1:16210 GetInfo 2>/dev/null
+          | grep -q '"isSynced": *true'
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10m
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+networks:
+  seal-race-node:
+    name: seal-race-node

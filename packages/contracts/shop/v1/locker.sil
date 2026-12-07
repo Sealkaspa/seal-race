@@ -1,0 +1,98 @@
+pragma silverscript ^0.1.0;
+
+// Seal Race shop: Locker, one player's record of the shop items they own (lineage K, one per player). Silverscript
+// v1.0.0. Design: docs/CONTRACTS.md.
+//
+// A Locker is created only by the Shop's `open` (the Shop input authorises K's genesis and recomputes K, shop.sil), and
+// it changes in exactly two ways:
+//
+//   buy(newOwned, witness)  the owner, signing SIGHASH_ALL or SIGHASH_ALL|ANYONECANPAY (0x01 or 0x81): the
+//                           transaction carries exactly one input of the Shop lineage named in the state (shopId), and
+//                           the Locker continues with owned = newOwned and at least its value. Every number of the
+//                           purchase (the price, the fund output, which slots newOwned may add, the receipt payload) is
+//                           checked by the Shop's `buy` in the same transaction: lineage S contains only Shop cells, so
+//                           the Shop input runs shop.sil, and only its `buy` lets a Locker continue (its other entries
+//                           allow no covenant output but the Shop's own, see shop.sil).
+//   close(witness)          the owner, SIGHASH_ALL only: no Shop input; the lineage ends and the output at this
+//                           input's own index pays the owner's P2PK, unbound, at least the Locker's value less
+//                           CLOSE_FEE_CAP. The player gets the Locker's KAS back and gives up the items on chain.
+//
+// There is no transfer: the owner key never changes.
+//
+// Why the Locker cannot be driven by a fake shop: it names its Shop by lineage id (shopId, written by the Shop at
+// genesis), not by template. A cell with the Shop template but another lineage (a forged genesis with free prices) is
+// not of lineage shopId and does not count.
+//
+// What it guarantees, whoever builds the transaction:
+//   - the Locker's KAS can only stay in the Locker (buy: at least its value) or go back to the owner (close);
+//   - nothing changes without the owner's signature, and the signature covers this outpoint, every output and the
+//     payload (KIP-24), with or without ANYONECANPAY: a signature can be replayed on no other Locker cell or purchase;
+//   - one Locker per transaction (exactly one input of its own lineage), so one payment is never counted twice.
+// What it leaves to the Shop: that the purchase is paid and that newOwned adds exactly the bought slots.
+// Not enforceable on chain: that a cell of this template with shopId = S was
+// created by S. Anyone can verify it from the chain once per Locker: the genesis output's authorising input carries
+// covenant id S. A forged Locker can only ever be extended by paying the fund in full for its own claimed state.
+//
+// State (KCC-1 encoded, 108 B at offset 1):
+//   shopId    the Shop's lineage id S
+//   ownerPk   x-only Schnorr key of the buyer's wallet (the only signer)
+//   owned     one byte per item slot, 0 or 1 (slot 0 unused)
+//   version   LOCKER_VERSION (1); a later Locker version needs a migration entry
+contract Locker(
+    byte[32] initShopId,
+    byte[32] initOwnerPk,
+    byte[32] initOwned,
+    int initVersion
+) {
+    byte[32] shopId = initShopId;
+    byte[32] ownerPk = initOwnerPk;
+    byte[32] owned = initOwned;
+    int version = initVersion;
+
+    // The signature hash types (rusty-kaspa sighash_type): SIG_HASH_ALL, and SIG_HASH_ALL | SIG_HASH_ANY_ONE_CAN_PAY,
+    // which lets a purchase be re-pointed at a newer Shop cell without a new signature.
+    int constant SIGHASH_ALL = 1;
+    int constant SIGHASH_ALL_ANYONECANPAY = 129;
+    // The most network fee a close may take from the Locker (0.01 KAS).
+    int constant CLOSE_FEE_CAP = 1_000_000;
+    byte[32] constant ZERO32 = byte[32](0x0000000000000000000000000000000000000000000000000000000000000000);
+
+    #[covenant.singleton]
+    function buy(State prevState, byte[32] newOwned, byte[] witness) : (State) {
+        // 64 signature bytes and the hash type last: ALL or ALL|ANYONECANPAY, which both cover every output and the
+        // payload; a NONE or SINGLE signature would let anyone rewrite the purchase.
+        require(witness.length == 65);
+        int hashType = unsigned(witness[64]);
+        require(hashType == SIGHASH_ALL || hashType == SIGHASH_ALL_ANYONECANPAY);
+        require(checkSig(sig(byte[65](witness)), pubkey(prevState.ownerPk)));
+
+        int me = this.activeInputIndex;
+        require(OpCovInputCount(OpInputCovenantId(me)) == 1);
+        // The Shop of this Locker's own lineage is in the transaction; it checks the payment and newOwned.
+        require(OpCovInputCount(prevState.shopId) == 1);
+        require(tx.outputs[OpAuthOutputIdx(me, 0)].value >= tx.inputs[me].value);
+
+        return State {
+            shopId: prevState.shopId,
+            ownerPk: prevState.ownerPk,
+            owned: newOwned,
+            version: prevState.version
+        };
+    }
+
+    #[covenant.singleton(mode = transition, termination = allowed)]
+    function close(State prevState, byte[] witness) : (State[]) {
+        require(witness.length == 65);
+        require(unsigned(witness[64]) == SIGHASH_ALL);
+        require(checkSig(sig(byte[65](witness)), pubkey(prevState.ownerPk)));
+
+        int me = this.activeInputIndex;
+        require(OpCovInputCount(OpInputCovenantId(me)) == 1);
+        require(OpCovInputCount(prevState.shopId) == 0);
+        require(tx.outputs[me].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(prevState.ownerPk))));
+        require(OpOutputCovenantId(me) == ZERO32);
+        require(tx.outputs[me].value >= tx.inputs[me].value - CLOSE_FEE_CAP);
+
+        return(State[]{});
+    }
+}

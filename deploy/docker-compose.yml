@@ -1,0 +1,60 @@
+# Seal Race in one container: the game server and the built client on one port.
+# From the repository root:
+#   cp deploy/.env.example deploy/.env      # optional: practice-only without it
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# then open http://localhost:5288. Put a TLS reverse proxy in front for a public site (deploy/Caddyfile.example).
+name: seal-race
+
+services:
+  seal-race:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        PUBLIC_URL: "${SEAL_RACE_PUBLIC_URL:-http://localhost:5288}"
+        WALLET_REQUIRED: "${SEAL_RACE_WALLET_REQUIRED:-0}"
+        ON_CHAIN: "${SEAL_RACE_ON_CHAIN:-0}"
+        SHOP_CONTRACT: "${SEAL_RACE_SHOP_CONTRACT:-0}"
+    image: seal-race:${SEAL_RACE_TAG:-latest}
+    restart: unless-stopped
+    cpus: 2
+    mem_limit: 2g
+    pids_limit: 256
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    volumes:
+      # one SQLite file (sessions, leaderboards, badges, purchases, deposits); back it up by copying it
+      - seal-race-data:/data
+    user: "node"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # every SEAL_RACE_* line of deploy/.env reaches the server (see .env.example)
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SEAL_RACE_HOST: 0.0.0.0
+      SEAL_RACE_PORT: "5288"
+      SEAL_RACE_ALLOWED_ORIGINS: "${SEAL_RACE_ALLOWED_ORIGINS:-http://localhost:5288}"
+      SEAL_RACE_STATIC_DIR: /app/public
+      SEAL_RACE_DATA_DIR: /data
+      # /metrics (Prometheus text) on its own port, never published here
+      SEAL_RACE_METRICS_PORT: "9466"
+    ports:
+      - "127.0.0.1:5288:5288"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5288 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"ok\":true' <&3"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  seal-race-data:

@@ -1,0 +1,19 @@
+{
+  "name": "@kasseal/seal-race-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Seal Race: deterministic integer race simulation (the referee). Same config + inputs = same result in every browser and in Node.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "race-length": "node --experimental-strip-types tools/race-length.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.3"
+  }
+}

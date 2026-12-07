@@ -1,0 +1,359 @@
+pragma silverscript ^0.1.0;
+
+// Seal Race shop: Shop, the singleton cell that carries the catalogue (lineage S). Silverscript v1.0.0. Design:
+// docs/CONTRACTS.md.
+//
+// The fund's script (fundSpk), the Locker template (lockerH, lockerSuffixLen) are constructor constants: they are in
+// this program's template, so they are part of the Shop's address and lineage. build.py compiles one Shop per network
+// (testnet-10: a stand-in payout address; mainnet: the Kaspa dollar fund). No key, the admin's included, can change
+// where purchases pay.
+//
+// Entries:
+//
+//   buy(kind, index, newOwned)   keyless; the first purchase is `open`. The buyer's transaction runs it:
+//        in0   Shop S       (this input)           out0  Shop'  S     the same state, the same value
+//        in1   Locker K     (Locker.buy, signed)   out1  Locker' K    {shopId, ownerPk, newOwned, version}
+//        in2+  buyer's KAS  (signed)               out2  fundSpk      unbound, >= price KAS
+//                                                  out3  change       unbound (optional)
+//        payload  "KG" 01 09 | code (u16) | price KAS (u16) | newOwned (32)       (40 bytes, every integer big-endian)
+//   open(kind, index, newOwned, ownerPk, payerIdx, lockerPrefix, lockerSuffix)   keyless; the first purchase:
+//        in0   Shop S                              out0  Shop'  S     the same state, the same value
+//        in1+  buyer's KAS, one of them paying     out1  genesis of a new Locker lineage K, authorised by in0,
+//              P2PK(ownerPk) (input payerIdx)            state {S, ownerPk, newOwned, LOCKER_VERSION}, LOCKER_KAS
+//                                                  out2  fundSpk >= price; out3 change; payload as buy
+//   setCatalogue(newAdminPk, newPrices, newBundles, witness)   adminPk, SIGHASH_ALL only:
+//        out0 Shop' {version + 1, newAdminPk, newPrices, newBundles}, the same value; every other output unbound;
+//        the new catalogue well formed; payload "KG" 01 0C | version + 1 (u16) (6 bytes)
+//   retire(witness)   adminPk, SIGHASH_ALL only: the lineage ends and out0 pays fundSpk, unbound, at least the Shop's
+//        value less RETIRE_FEE_CAP. Even retiring the shop pays the fund. Lockers stay as read-only records.
+//
+// Purchases never change the Shop's state, so out0 is byte-identical whichever Shop cell is spent: a buyer who signs
+// SIGHASH_ALL|ANYONECANPAY can be re-pointed at a newer Shop cell without signing again; a
+// catalogue change changes out0, so a purchase can never be re-pointed across a price change.
+//
+// Prices: an item costs prices[slot] whole KAS; a bundle costs
+//   max(bundlePrice - partsOwned, ceil(missing / 2)),   partsOwned = sum of prices of its parts the buyer owns,
+//                                                       missing    = sum of prices of the parts they do not own (> 0)
+// and the fund output carries at least that many KAS (price * 10^8 sompi). Every loop has a constant bound (32 slots,
+// 4 bundles, 4 parts), never a runtime one.
+//
+// What this guarantees, whoever runs the server, holds the admin key or builds the transaction:
+//   - the Shop's KAS can only stay in the Shop (buy, open, setCatalogue: out0 keeps exactly its value) or go to
+//     fundSpk (retire); no entry pays anyone else;
+//   - every Locker change is paid: a Locker continues only next to `buy` (open, setCatalogue and retire allow no
+//     covenant output but the Shop's own and, in open, the new Locker's genesis), and `buy` requires out2 to pay
+//     fundSpk at least the on-chain price of exactly the slots newOwned adds;
+//   - one Shop input and one Locker per purchase, every output at a fixed index: one payment is never counted twice;
+//   - the admin key changes the menu only: the version moves by one, every price stays whole KAS (so an item on sale
+//     costs at least PRICE_MIN_KAS), every bundle names distinct parts on sale and costs at least PRICE_MIN_KAS.
+// Not enforced on chain: the genesis of S itself (published once, checked by anyone: one output,
+// this template, the stated catalogue), and that the admin's prices are sensible.
+//
+// State (KCC-1 encoded, 132 B at offset 1):
+//   version   catalogue version (written to a "KG" 01 0C payload on every change)
+//   adminPk   x-only Schnorr key allowed to change the menu
+//   prices    32 x u16 big-endian, whole KAS per slot; 0 = not on sale; slot 0 unused (always 0)
+//   bundles   4 x { parts byte[4] (slot numbers, 0 = empty), price u16 big-endian whole KAS }
+contract Shop(
+    byte[36] fundSpk,
+    byte[32] lockerH,
+    int lockerSuffixLen,
+    int initVersion,
+    byte[32] initAdminPk,
+    byte[64] initPrices,
+    byte[24] initBundles
+) {
+    int version = initVersion;
+    byte[32] adminPk = initAdminPk;
+    byte[64] prices = initPrices;
+    byte[24] bundles = initBundles;
+
+    // The Locker's state (locker.sil), field for field.
+    struct LockerState {
+        byte[32] shopId;
+        byte[32] ownerPk;
+        byte[32] owned;
+        int version;
+    }
+
+    int constant BUNDLES = 4;
+    int constant BUNDLE_BYTES = 6;
+    int constant SOMPI_PER_KAS = 100_000_000;
+    // An on-sale item or bundle never costs less than 1 KAS, so the fund output is always far above the 0.02 KAS P2PK
+    // output floor. Prices are whole KAS, so a non-zero item price meets it by encoding.
+    int constant PRICE_MIN_KAS = 1;
+    // A new Locker's value: the buyer's own, returned by Locker.close.
+    int constant LOCKER_KAS = 200_000_000;
+    int constant LOCKER_VERSION = 1;
+    int constant LOCKER_PREFIX_LEN = 1;
+    // Fixed output indexes of a purchase.
+    int constant LOCKER_OUT = 1;
+    int constant FUND_OUT = 2;
+    // Most outputs of any Shop transaction: Shop', Locker', fund, change.
+    int constant MAX_OUTPUTS = 4;
+    // The most network fee retire may take from the Shop (0.05 KAS; a retire measures about 0.016 KAS at the floor
+    // feerate, measured in the VM); the rest goes to the fund.
+    int constant RETIRE_FEE_CAP = 5_000_000;
+    int constant SIGHASH_ALL = 1;
+    int constant BUNDLE_CODE = 32_768;
+    int constant RECEIPT_LEN = 40;
+    int constant CATALOGUE_RECORD_LEN = 6;
+    // The P2SH script public key: version (2 B) || `aa 20 <hash> 87` (35 B).
+    int constant P2SH_SPK_LEN = 37;
+    int constant P2SH_SCRIPT_LEN = 35;
+    // The KIP-20 covenant id domain key, ASCII "CovenantID" (rusty-kaspa hashing::covenant_id).
+    byte[10] constant COVENANT_ID_KEY = byte[10](0x436f76656e616e744944);
+    byte[32] constant ZERO32 = byte[32](0x0000000000000000000000000000000000000000000000000000000000000000);
+
+    // u16 big-endian at byte 2 * slot of the prices.
+    function priceAt(byte[64] p, int slot) : int {
+        return unsigned(p[2 * slot]) * 256 + unsigned(p[2 * slot + 1]);
+    }
+
+    // u16 big-endian at byte offset `at` of a byte string.
+    function u16At(byte[] b, int at) : int {
+        return unsigned(b[at]) * 256 + unsigned(b[at + 1]);
+    }
+
+    // No output from `first` on is covenant-bound, and there are at most MAX_OUTPUTS outputs (an input of this lineage could otherwise authorise a covenant output this program never sees, and any
+    // Locker could continue next to an entry that is not a paid purchase). Constant bounds.
+    function requireUnboundFrom(int first) {
+        require(tx.outputs.length <= MAX_OUTPUTS);
+        for (i, 0, MAX_OUTPUTS, MAX_OUTPUTS) {
+            if (i >= first && i < tx.outputs.length) {
+                require(OpOutputCovenantId(i) == ZERO32);
+            }
+        }
+    }
+
+    // One byte per slot, 1 at `slot` and 0 elsewhere; all zero for slot 0 (an empty bundle part). A slot past 31 makes a
+    // string longer than 32 bytes, which the comparison with newOwned refuses.
+    function oneHot(int slot) : byte[] {
+        byte[] z = byte[](ZERO32);
+        return slot == 0 ? z : z.slice(0, slot) + byte[](0x01) + z.slice(0, 31 - slot);
+    }
+
+    // The price of a bundle part (0 for an empty part).
+    function partPrice(byte[64] p, int part) : int {
+        return part == 0 ? 0 : priceAt(p, part);
+    }
+
+    // The part's price when the buyer owns it, else 0.
+    function partOwned(byte[64] p, byte[32] owned, int part) : int {
+        return part != 0 && unsigned(owned[part]) == 1 ? priceAt(p, part) : 0;
+    }
+
+    // The purchase: its price in whole KAS, and newOwned is `owned` with exactly the bought slots set (every other slot,
+    // slot 0 included, unchanged). kind 0 = one item (slot `index`), kind 1 = bundle `index`. Returns (price, receipt
+    // code).
+    function quote(State s, int kind, int index, byte[32] owned, byte[32] newOwned) : (int, int) {
+        int price = 0;
+        int code = index;
+        byte[] bought = byte[](ZERO32);
+        if (kind == 0) {
+            // Slot 0 is never an item. A slot past 31 is outside the prices (priceAt fails).
+            require(index >= 1);
+            price = priceAt(s.prices, index);
+            require(price > 0);
+            require(unsigned(owned[index]) == 0);
+            bought = oneHot(index);
+        } else {
+            require(kind == 1);
+            // A bundle past 3 is outside the bundles (the reads below fail).
+            byte[] b = byte[](s.bundles).slice(index * BUNDLE_BYTES, index * BUNDLE_BYTES + BUNDLE_BYTES);
+            int p0 = unsigned(b[0]);
+            int p1 = unsigned(b[1]);
+            int p2 = unsigned(b[2]);
+            int p3 = unsigned(b[3]);
+            int partsAll = partPrice(s.prices, p0) + partPrice(s.prices, p1) + partPrice(s.prices, p2) + partPrice(s.prices, p3);
+            int partsOwned = partOwned(s.prices, owned, p0) + partOwned(s.prices, owned, p1) + partOwned(s.prices, owned, p2) + partOwned(s.prices, owned, p3);
+            int missing = partsAll - partsOwned;
+            require(missing > 0);
+            price = u16At(b, 4) - partsOwned;
+            int half = (missing + 1) / 2;
+            if (half > price) {
+                price = half;
+            }
+            code = BUNDLE_CODE + index;
+            bought = oneHot(p0) | oneHot(p1) | oneHot(p2) | oneHot(p3);
+        }
+        require(byte[](newOwned) == (byte[](owned) | bought));
+        return (price, code);
+    }
+
+    // The purchase's fund output, change and receipt.
+    function requirePayment(int price, int code, byte[32] newOwned) {
+        requireUnboundFrom(FUND_OUT);
+        require(tx.outputs[FUND_OUT].scriptPubKey == byte[](fundSpk));
+        require(tx.outputs[FUND_OUT].value >= price * SOMPI_PER_KAS);
+        // The receipt (contract-checked): "KG" 01 09 | code | price | newOwned.
+        require(OpTxPayloadLen() == RECEIPT_LEN);
+        byte[] head = OpTxPayloadSubstr(0, 8);
+        require(head.slice(0, 4) == byte[](0x4b470109));
+        require(u16At(head, 4) == code);
+        require(u16At(head, 6) == price);
+        require(OpTxPayloadSubstr(8, RECEIPT_LEN) == byte[](newOwned));
+    }
+
+    // A catalogue the admin may set: slot 0 never on sale; every bundle either empty (four zero parts, price 0) or naming
+    // its parts first, in strictly ascending slot order (so they are distinct), then zeros, each part on sale, at a
+    // price of at least PRICE_MIN_KAS and at least half the sum of its parts (so the half-the-missing-parts floor of
+    // quote never lifts a bundle bought from nothing above its own price). Item prices are whole KAS (u16), so any
+    // non-zero price is at least PRICE_MIN_KAS by encoding. A part past slot 31 is outside the prices (priceAt fails).
+    function requireBundle(byte[64] p, byte[] b) {
+        int p0 = unsigned(b[0]);
+        int p1 = unsigned(b[1]);
+        int p2 = unsigned(b[2]);
+        int p3 = unsigned(b[3]);
+        int bp = u16At(b, 4);
+        if (p0 == 0) {
+            require(p1 + p2 + p3 + bp == 0);
+        } else {
+            int sum = priceAt(p, p0);
+            require(sum > 0);
+            if (p1 != 0) {
+                require(p1 > p0);
+                int x1 = priceAt(p, p1);
+                require(x1 > 0);
+                sum = sum + x1;
+                if (p2 != 0) {
+                    require(p2 > p1);
+                    int x2 = priceAt(p, p2);
+                    require(x2 > 0);
+                    sum = sum + x2;
+                    if (p3 != 0) {
+                        require(p3 > p2);
+                        int x3 = priceAt(p, p3);
+                        require(x3 > 0);
+                        sum = sum + x3;
+                    }
+                } else {
+                    require(p3 == 0);
+                }
+            } else {
+                require(p2 + p3 == 0);
+            }
+            // sum >= 1 here, so this also gives bp >= PRICE_MIN_KAS (1).
+            require(2 * bp >= sum);
+        }
+    }
+
+    function requireCatalogue(byte[64] p, byte[24] b) {
+        require(priceAt(p, 0) == 0);
+        byte[] all = byte[](b);
+        for (k, 0, BUNDLES, BUNDLES) {
+            requireBundle(p, all.slice(k * BUNDLE_BYTES, k * BUNDLE_BYTES + BUNDLE_BYTES));
+        }
+    }
+
+    // The admin's signature: SIGHASH_ALL only (65 bytes, hash type 0x01 last), so it covers this outpoint, every
+    // output and the payload, and replays on nothing else.
+    function requireAdmin(byte[32] pk, byte[] witness) {
+        require(witness.length == 65);
+        require(unsigned(witness[64]) == SIGHASH_ALL);
+        require(checkSig(sig(byte[65](witness)), pubkey(pk)));
+    }
+
+    #[covenant.singleton]
+    function buy(State prevState, int kind, int index, byte[32] newOwned) : (State) {
+        int me = this.activeInputIndex;
+        require(me == 0);
+        byte[32] selfId = OpInputCovenantId(me);
+        require(OpCovInputCount(selfId) == 1);
+        require(tx.outputs[0].value == tx.inputs[0].value);
+
+        // The Locker at input 1, read with its template; it must belong to this Shop's lineage.
+        LockerState lk = readInputStateWithTemplate(1, LOCKER_PREFIX_LEN, lockerSuffixLen, lockerH);
+        require(lk.shopId == selfId);
+        (int price, int code) = quote(prevState, kind, index, lk.owned, newOwned);
+        LockerState next = LockerState {
+            shopId: selfId,
+            ownerPk: lk.ownerPk,
+            owned: newOwned,
+            version: lk.version
+        };
+        validateOutputStateWithInputTemplate(LOCKER_OUT, next, 1, LOCKER_PREFIX_LEN, lockerSuffixLen, lockerH);
+        requirePayment(price, code, newOwned);
+        return prevState;
+    }
+
+    #[covenant.singleton]
+    function open(
+        State prevState,
+        int kind,
+        int index,
+        byte[32] newOwned,
+        byte[32] ownerPk,
+        int payerIdx,
+        byte[] lockerPrefix,
+        byte[] lockerSuffix
+    ) : (State) {
+        int me = this.activeInputIndex;
+        require(me == 0);
+        byte[32] selfId = OpInputCovenantId(me);
+        require(OpCovInputCount(selfId) == 1);
+        require(tx.outputs[0].value == tx.inputs[0].value);
+
+        // The buyer opens their own Locker: an input pays P2PK(ownerPk), so they sign this transaction (the creator
+        // binding). Stated bounds.
+        require(payerIdx >= 1);
+        require(payerIdx < tx.inputs.length);
+        require(tx.inputs[payerIdx].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ownerPk))));
+
+        // K = OpOutputCovenantId(LOCKER_OUT) is recomputed from this input's outpoint and out1 alone (KIP-20): this
+        // input authorises K's genesis, the group has exactly one member, and K is new (no input carries it).
+        byte[32] k = OpOutputCovenantId(LOCKER_OUT);
+        byte[] lockerSpk = tx.outputs[LOCKER_OUT].scriptPubKey;
+        require(lockerSpk.length == P2SH_SPK_LEN);
+        byte[] preimage = byte[](OpOutpointTxId(me)) + byte[](OpOutpointIndex(me) as byte[4]) + byte[](1 as byte[8])
+            + byte[](LOCKER_OUT as byte[4]) + byte[](tx.outputs[LOCKER_OUT].value as byte[8]) + byte[](0x0000)
+            + byte[](P2SH_SCRIPT_LEN as byte[8]) + lockerSpk.slice(2, P2SH_SPK_LEN);
+        require(blake2bWithKey(preimage, byte[](COVENANT_ID_KEY)) == k);
+        require(OpCovInputCount(k) == 0);
+        require(tx.outputs[LOCKER_OUT].value == LOCKER_KAS);
+
+        (int price, int code) = quote(prevState, kind, index, ZERO32, newOwned);
+        LockerState genesis = LockerState {
+            shopId: selfId,
+            ownerPk: ownerPk,
+            owned: newOwned,
+            version: LOCKER_VERSION
+        };
+        validateOutputStateWithTemplate(LOCKER_OUT, genesis, lockerPrefix, lockerSuffix, lockerH);
+        requirePayment(price, code, newOwned);
+        return prevState;
+    }
+
+    #[covenant.singleton]
+    function setCatalogue(State prevState, byte[32] newAdminPk, byte[64] newPrices, byte[24] newBundles, byte[] witness) : (State) {
+        requireAdmin(prevState.adminPk, witness);
+        int me = this.activeInputIndex;
+        require(OpCovInputCount(OpInputCovenantId(me)) == 1);
+        requireUnboundFrom(1);
+        require(tx.outputs[0].value == tx.inputs[me].value);
+        requireCatalogue(newPrices, newBundles);
+
+        int v = prevState.version + 1;
+        require(OpTxPayloadLen() == CATALOGUE_RECORD_LEN);
+        byte[] rec = OpTxPayloadSubstr(0, CATALOGUE_RECORD_LEN);
+        require(rec.slice(0, 4) == byte[](0x4b47010c));
+        require(u16At(rec, 4) == v);
+        return State {
+            version: v,
+            adminPk: newAdminPk,
+            prices: newPrices,
+            bundles: newBundles
+        };
+    }
+
+    #[covenant.singleton(mode = transition, termination = allowed)]
+    function retire(State prevState, byte[] witness) : (State[]) {
+        requireAdmin(prevState.adminPk, witness);
+        int me = this.activeInputIndex;
+        require(OpCovInputCount(OpInputCovenantId(me)) == 1);
+        requireUnboundFrom(0);
+        require(tx.outputs[0].scriptPubKey == byte[](fundSpk));
+        require(tx.outputs[0].value >= tx.inputs[me].value - RETIRE_FEE_CAP);
+        return(State[]{});
+    }
+}

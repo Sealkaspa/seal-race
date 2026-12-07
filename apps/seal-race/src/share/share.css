@@ -1,0 +1,60 @@
+/* Share preview (share/ShareDialog.tsx): over everything, the card big, three actions under it. */
+.share-backdrop {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 1.5rem;
+  background: rgba(4, 14, 22, 0.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  animation: shareFade 0.2s var(--ease-out) both; pointer-events: auto;
+}
+.share-panel {
+  /* the card shrinks with a short window, so the panel fits without scrolling (1024x700 and up) */
+  width: min(48rem, 100%, calc((100dvh - 15rem) * 1200 / 630 + 2.8rem)); max-height: calc(100vh - 3rem); overflow: auto; padding: 1.3rem 1.4rem 1.2rem;
+  display: flex; flex-direction: column; gap: 1rem;
+  animation: shareIn 0.32s var(--ease-spring) both;
+}
+.share-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.share-head h2 { margin: 0.15rem 0 0; font-size: 1.55rem; font-weight: 900; letter-spacing: -0.01em; }
+.share-head .eyebrow { font-size: 0.72rem; font-weight: 900; letter-spacing: 0.16em; text-transform: uppercase; color: var(--teal-hi); opacity: 0.85; }
+.share-close {
+  border: 0; cursor: pointer; width: 2.3rem; height: 2.3rem; border-radius: 50%; font-size: 1.5rem; line-height: 1; font-weight: 700;
+  color: var(--ice); background: rgba(158, 238, 226, 0.12); box-shadow: inset 0 0 0 1px rgba(158, 238, 226, 0.3);
+}
+.share-close:hover { background: rgba(158, 238, 226, 0.22); }
+.share-card {
+  position: relative; aspect-ratio: 1200 / 630; border-radius: 1rem; overflow: hidden;
+  background: #0b1f2e; box-shadow: 0 1rem 2.4rem rgba(4, 14, 22, 0.45), inset 0 0 0 1px rgba(158, 238, 226, 0.2);
+}
+.share-card img { display: block; width: 100%; height: 100%; opacity: 0; transform: scale(1.02); transition: opacity 0.35s var(--ease-out), transform 0.5s var(--ease-out); }
+.share-card.in img { opacity: 1; transform: none; }
+.share-shimmer {
+  position: absolute; inset: 0;
+  background: linear-gradient(105deg, rgba(158, 238, 226, 0.04) 30%, rgba(158, 238, 226, 0.16) 50%, rgba(158, 238, 226, 0.04) 70%) -150% 0 / 250% 100% no-repeat, #0f2738;
+  animation: shareShimmer 1.4s ease-in-out infinite;
+}
+.share-fail { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; font-weight: 800; color: var(--gold-hi); }
+.share-actions { display: flex; flex-wrap: wrap; gap: 0.7rem; }
+.share-actions .btn { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; }
+.share-actions .btn[disabled] { opacity: 0.6; cursor: default; }
+.share-actions .share-x { flex: 1 1 12rem; justify-content: center; font-size: 1.08rem; }
+.share-link { display: flex; align-items: center; gap: 0.7rem; font-size: 0.8rem; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal-hi); }
+.share-link input {
+  flex: 1; min-width: 0; padding: 0.6rem 0.8rem; border-radius: 0.8rem; border: 0;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 0.82rem; letter-spacing: 0; text-transform: none;
+  color: var(--ice); background: rgba(4, 14, 22, 0.5); box-shadow: inset 0 0 0 1px rgba(158, 238, 226, 0.22);
+}
+/* the Share buttons on the results and in the Shop */
+.btn.share-btn { display: inline-flex; align-items: center; gap: 0.5rem; }
+.btn.share-btn svg { width: 1.05em; height: 1.05em; }
+@keyframes shareFade { from { opacity: 0; } }
+@keyframes shareIn { from { opacity: 0; transform: translateY(0.8rem) scale(0.97); } }
+@keyframes shareShimmer { 0% { background-position: 150% 0, 0 0; } 100% { background-position: -150% 0, 0 0; } }
+/* the lobby's after-race card */
+.post-card .post-share { margin-top: 0.35rem; padding: 0.4rem 0.9rem; font-size: 0.8rem; border-radius: 0.8rem; pointer-events: auto; }
+/* the results' action row with Share in it: keep each label on one line */
+.res-actions .btn:not(.big) { white-space: nowrap; }
+.res-actions .share-btn { padding-inline: 1.05rem; }
+/* the lobby recap's share row: the card's picture, Share my race, Copy link */
+.share-strip { display: flex; align-items: center; justify-content: center; gap: 0.5rem; flex-wrap: wrap; pointer-events: auto; }
+.share-strip .share-thumb { flex: none; width: 5.4rem; aspect-ratio: 1200 / 630; padding: 0; border: 0; border-radius: 0.5rem; overflow: hidden; cursor: pointer;
+  background: #0f2738; box-shadow: 0 0.3rem 0.8rem rgba(4, 14, 22, 0.35), inset 0 0 0 1px rgba(158, 238, 226, 0.3); }
+.share-strip .share-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s var(--ease-out); }
+.share-strip .share-thumb:hover img { transform: scale(1.05); }
+.share-strip .btn { padding: 0.45rem 0.95rem; font-size: 0.82rem; border-radius: 0.8rem; white-space: nowrap; }
