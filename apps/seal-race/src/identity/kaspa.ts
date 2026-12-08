@@ -15,3 +15,7 @@ export const KASWARE_INSTALL_URL = 'https://chromewebstore.google.com/detail/kas
 export const KASWARE_HOME_URL = 'https://kasware.xyz/';
 export const KASPIRE_INSTALL_URL = 'https://chromewebstore.google.com/detail/kaspire-wallet/ldjonnkfjmcingabncepnibledcanmoe';
 export const KASPIRE_HOME_URL = 'https://kaspire.kaslab.space/';
+/** Kastle on the Chrome Web Store (extension id oambclflhjfppdmkghokjmpppmaebego, the one kastle.cc links). */
+export const KASTLE_INSTALL_URL = 'https://chromewebstore.google.com/detail/kastle/oambclflhjfppdmkghokjmpppmaebego';
+/** Kastle's own site (the `rdns` its provider announces). */
+export const KASTLE_HOME_URL = 'https://kastle.cc/';

@@ -36,6 +36,14 @@ async function call<T>(path: string, init: RequestInit = {}, token?: string | nu
   return j as T;
 }
 
+/** One coin of the signed-in wallet (`GET /play/deposit/wallet`): sompi and DAA score as decimal strings. */
+export interface WalletUtxoWire {
+  txid: string;
+  index: number;
+  amount: string;
+  daaScore: string;
+}
+
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
 export const playApi = {
@@ -60,8 +68,11 @@ export const chainApi = {
   /** A deposit paid without a known txid (the wallet's answer was lost): looked for at its address, registered when found. */
   find: (token: string, b: { depositId: string; sessionPk: string; expiryDaa: string }) => call<DepositFindWire>('/deposit/find', post(b), token),
   list: (token: string) => call<{ deposits: DepositWire[] }>('/deposit', {}, token),
-  /** The signed-in wallet's own coins (UTXO values in sompi) from the game's node; `more`: too many to list. */
-  wallet: (token: string) => call<{ coins: string[]; more: boolean }>('/deposit/wallet', {}, token),
+  /**
+   * The signed-in wallet's own coins (UTXO values in sompi) from the game's node; `more`: too many to list. `utxos`: the
+   * same coins with their outpoints (a Kastle payment is built from them; absent from an older server).
+   */
+  wallet: (token: string) => call<{ coins: string[]; more: boolean; utxos?: WalletUtxoWire[] }>('/deposit/wallet', {}, token),
   /** This tab plays with that open deposit of yours (the race gate, chat and emotes look at it). */
   use: (token: string, address: string) => call<DepositWire>('/deposit/use', post({ address }), token),
   sponsored: (token: string, b: { sessionPk: string; depositId: string }) => call<DepositWire>('/deposit/sponsored', post(b), token),

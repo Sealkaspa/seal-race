@@ -16,7 +16,7 @@ import { ApiError, playApi } from './api';
 import { useIdLite } from './lite';
 import { useUi } from '../store';
 import { FLAGS } from '../chain/flags';
-import { confirmWallet, connectWallet, installedWallets, payWithWallet, signWithWallet, WalletProblem } from './wallets';
+import { confirmWallet, connectWallet, installedWallets, payWithWallet, signWithWallet, WALLET_LABEL, WalletProblem } from './wallets';
 import { setMismatch } from './walletWatch';
 import { claimDelayMs, claimOutcome, dropPendingBuy, loadPendingBuys, savePendingBuy } from './pendingBuys';
 import type { PendingBuy } from './pendingBuys';
@@ -209,7 +209,7 @@ export function setAdult(on: boolean): void {
 export async function signIn(wallet: WalletId): Promise<void> {
   const cfg = configOf();
   if (!cfg?.enabled) return;
-  const label = wallet === 'kasware' ? 'KasWare' : 'Kaspire';
+  const label = WALLET_LABEL[wallet];
   try {
     useIdentity.setState({ step: `Connect in ${label}…`, problem: null, problemKind: null });
     const acct = await connectWallet(wallet, cfg.network);
@@ -286,7 +286,7 @@ export async function buy(item: Pick<ShopItem, 'id' | 'name' | 'priceKas'>): Pro
   try {
     setBuying(item.id, 'Confirm in your wallet…');
     const acct = await payingAccount();
-    txid = await payWithWallet(acct, config.shopAddress, BigInt(Math.round(item.priceKas * SOMPI_PER_KAS)));
+    txid = await payWithWallet(acct, config.shopAddress, BigInt(Math.round(item.priceKas * SOMPI_PER_KAS)), session.token);
   } catch (e) {
     setBuying(item.id, null);
     toast(e instanceof WalletProblem ? e.message : 'The payment did not go through.', 'bad');
@@ -373,7 +373,7 @@ export async function tip(to: string, toName: string, kas: number): Promise<void
   try {
     const acct = await payingAccount();
     if (acct.address === to) { toast("That's you.", 'info'); return; }
-    txid = await payWithWallet(acct, to, BigInt(Math.round(kas * SOMPI_PER_KAS)));
+    txid = await payWithWallet(acct, to, BigInt(Math.round(kas * SOMPI_PER_KAS)), useIdentity.getState().session?.token);
   } catch (e) {
     toast(e instanceof WalletProblem ? e.message : 'The tip did not go through.', 'bad');
     return;

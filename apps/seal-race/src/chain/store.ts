@@ -83,7 +83,7 @@ export const explorerOf = (txid: string | null | undefined): string | undefined 
 const ownerPkOf = (address: string): Uint8Array => decodeAddress(address).payload;
 const walletAccount = (): WalletAccount | null => {
   const s = useIdentity.getState().session;
-  return s ? { wallet: s.wallet, address: s.address } : null;
+  return s ? { wallet: s.wallet, address: s.address, ...(env ? { network: env.network } : {}) } : null;
 };
 
 /**

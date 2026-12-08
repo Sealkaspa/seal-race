@@ -11,14 +11,14 @@ import type { LeaderboardBy, LeaderboardRowWire, LeaderboardWire, ShopBundle, Sh
 import { setMyLoadout, submitName, useLobby } from '../lobby/store';
 import { bodyHex, cleanName, NAME_MAX, NAME_MIN, nameOk, PICKABLE_COLORS } from '../lobby/types';
 import { playApi } from './api';
-import { KASPIRE_HOME_URL, KASPIRE_INSTALL_URL, KASWARE_HOME_URL, KASWARE_INSTALL_URL } from './kaspa';
+import { KASPIRE_HOME_URL, KASPIRE_INSTALL_URL, KASTLE_HOME_URL, KASTLE_INSTALL_URL, KASWARE_HOME_URL, KASWARE_INSTALL_URL } from './kaspa';
 import { BadgeIcon, Badges, closePage, KaspaMark, openPage, profileUrl, setPageEscape, useIdLite } from './lite';
 import { useNet } from '../net';
 import { ShopPreview } from './ShopPreview';
 import { KaspaTrackers, KSD_LOGO, KSD_URL } from './KaspaTrackers';
 import { GALAXY_HEX } from '../render/seal/rig';
 import { bundleOnSale, buy, clearFlash, closeModal, needSession, onSale, onSignInAfter, openSignIn, openSignInFor, refreshMe, setAdult, shopBundlesShowcase, shopItems, shopShowcase, signIn, signOut, tip, useIdentity } from './store';
-import { installedWallets, WALLET_LABEL } from './wallets';
+import { installedWallets, WALLET_IDS, WALLET_LABEL } from './wallets';
 import type { WalletId } from './wallets';
 import './identity.css';
 import { FLAGS } from '../chain/flags'; // Race on Kaspa switches (off: as before)
@@ -165,8 +165,8 @@ function TipPop({ to, name }: { to: string; name: string }) {
   );
 }
 
-export const WALLET_LOGO: Record<WalletId, string> = { kasware: '/brand/wallets/kasware.png', kaspire: '/brand/wallets/kaspire.png' };
-export const WALLET_INSTALL: Record<WalletId, string> = { kasware: KASWARE_INSTALL_URL, kaspire: KASPIRE_INSTALL_URL };
+export const WALLET_LOGO: Record<WalletId, string> = { kasware: '/brand/wallets/kasware.png', kaspire: '/brand/wallets/kaspire.png', kastle: '/brand/wallets/kastle.png' };
+export const WALLET_INSTALL: Record<WalletId, string> = { kasware: KASWARE_INSTALL_URL, kaspire: KASPIRE_INSTALL_URL, kastle: KASTLE_INSTALL_URL };
 
 function SignInModal() {
   const step = useIdentity((s) => s.step);
@@ -219,7 +219,7 @@ function SignInModal() {
               <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> I am 18 or older
             </label>
             <div className="id-wallet-list">
-              {(['kasware', 'kaspire'] as WalletId[]).map((w) => {
+              {WALLET_IDS.map((w) => {
                 const has = wallets.includes(w);
                 return (
                   <div key={w} className={`id-wallet-row ${has ? '' : 'missing'}`}>
@@ -257,7 +257,7 @@ export function WalletGuide({ network }: { network: string }) {
       <ol>
         <li>Add a free wallet extension to your browser:
           <div className="id-wallet-list">
-            {(['kasware', 'kaspire'] as WalletId[]).map((w) => (
+            {WALLET_IDS.map((w) => (
               <div key={w} className="id-wallet-row">
                 <img src={WALLET_LOGO[w]} alt="" width={40} height={40} />
                 <div className="id-wallet-info"><b>{WALLET_LABEL[w]}</b><span>Browser extension</span></div>
@@ -265,7 +265,7 @@ export function WalletGuide({ network }: { network: string }) {
               </div>
             ))}
           </div>
-          <span className="id-soft">Official sites: <a href={KASWARE_HOME_URL} target="_blank" rel="noopener noreferrer">kasware.xyz</a> · <a href={KASPIRE_HOME_URL} target="_blank" rel="noopener noreferrer">kaspire.kaslab.space</a></span>
+          <span className="id-soft">Official sites: <a href={KASWARE_HOME_URL} target="_blank" rel="noopener noreferrer">kasware.xyz</a> · <a href={KASPIRE_HOME_URL} target="_blank" rel="noopener noreferrer">kaspire.kaslab.space</a> · <a href={KASTLE_HOME_URL} target="_blank" rel="noopener noreferrer">kastle.cc</a></span>
         </li>
         <li>Create a new wallet and write the recovery words down on paper. Never share them: nobody from Kasseal will ever ask.</li>
         <li>{network === 'testnet-10' ? 'Switch the wallet to Testnet 10, then come back here' : 'Come back here'} and press Sign in.</li>

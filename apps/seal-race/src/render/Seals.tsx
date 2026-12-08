@@ -29,7 +29,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import {
-  AdditiveBlending, CanvasTexture, CircleGeometry, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Object3D, SphereGeometry,
+  CanvasTexture, CircleGeometry, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Object3D, SphereGeometry,
   Quaternion, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import type { BufferAttribute, Group, Mesh, Texture } from 'three';
@@ -74,6 +74,7 @@ import { COUNTDOWN_TICKS, RULES, TICK_HZ, trainMeter } from '../game/sim';
 import type { SealAnim } from '../game/sim';
 import { useUi } from '../store';
 import type { ColorRepresentation } from 'three';
+import { auraMaterial } from './seal/aura';
 
 /** Seal slots (the sim races at most SEATS = 10; 16 slots leave room and cost nothing while hidden). */
 const N = 16;
@@ -268,33 +269,6 @@ function blobTexture(): CanvasTexture {
   g.fillStyle = gr;
   g.fillRect(0, 0, 64, 64);
   return new CanvasTexture(c);
-}
-
-/**
- * Boost aura: an additive fresnel shell, clear in the middle and glowing at
- * the rim, so the seal inside stays solid and saturated (a flat translucent
- * sphere over the seal washed it out).
- */
-function auraMaterial(): MeshBasicMaterial {
-  const m = new MeshBasicMaterial({ color: '#2fe3cc', transparent: true, opacity: 0.9, depthWrite: false, blending: AdditiveBlending });
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vAuraN;\nvarying vec3 vAuraV;')
-      .replace('#include <project_vertex>', `#include <project_vertex>
-        vec3 an = normal;
-        #ifdef USE_INSTANCING
-          an = mat3(instanceMatrix) * an;
-        #endif
-        vAuraN = normalize(normalMatrix * an);
-        vAuraV = -mvPosition.xyz;`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vAuraN;\nvarying vec3 vAuraV;')
-      .replace('#include <opaque_fragment>', `float auraF = pow(1.0 - abs(dot(normalize(vAuraN), normalize(vAuraV))), 2.6);
-        outgoingLight *= auraF; diffuseColor.a *= auraF;
-        #include <opaque_fragment>`);
-  };
-  m.customProgramCacheKey = () => 'seal-aura-fresnel';
-  return m;
 }
 
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));

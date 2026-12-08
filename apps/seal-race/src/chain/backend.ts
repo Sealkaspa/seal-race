@@ -217,7 +217,7 @@ export class ServerBackend implements ChainBackend {
     } else {
       // a real wallet's ordinary send: one coin (multi-coin funding needs PSKT signing, settled on testnet-10)
       if (!r.account) throw new Error('Connect a wallet first.');
-      txid = await payWithWallet(r.account, address, r.amount);
+      txid = await payWithWallet(r.account, address, r.amount, t);
       coins = [{ outpoint: { txid, index: 0 }, value: r.amount, state: r.state }];
     }
     // the payment is out: registering must not lose it (three tries, then the caller keeps the key and retries later)

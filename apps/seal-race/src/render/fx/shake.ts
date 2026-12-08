@@ -20,6 +20,8 @@ import type { Camera } from 'three';
 import { frameShared } from '../shared';
 import { lookZone } from '../look/Lighting';
 import { cameraMotionFull } from '../cameraPrefs';
+import { PLAYER_SEAT } from '../../game/loop';
+import { boostAim } from './boostAim';
 
 const MAX_OFFSET = 0.16; // metres at full trauma
 const MAX_ROLL = 0.045; // radians at full trauma
@@ -67,11 +69,12 @@ export function undoCameraShake(camera: Camera): void {
 export function applyCameraShake(camera: Camera, dt: number, rumble = 0): void {
   if (cameraTest.follow > 0) {
     const fs = frameShared;
-    const px = fs.pos[0]!, py = fs.pos[1]!, pz = fs.pos[2]!;
-    state.offset.set(px - fs.fwd[0]! * cameraTest.follow, py + cameraTest.height, pz - fs.fwd[2]! * cameraTest.follow).sub(camera.position);
+    const i = PLAYER_SEAT * 3;
+    const px = fs.pos[i]!, py = fs.pos[i + 1]!, pz = fs.pos[i + 2]!;
+    state.offset.set(px - fs.fwd[i]! * cameraTest.follow, py + cameraTest.height, pz - fs.fwd[i + 2]! * cameraTest.follow).sub(camera.position);
     camera.position.add(state.offset);
     state.applied = true;
-    tgt.set(px + fs.fwd[0]! * cameraTest.ahead, py + fs.fwd[1]! * cameraTest.ahead, pz + fs.fwd[2]! * cameraTest.ahead);
+    tgt.set(px + fs.fwd[i]! * cameraTest.ahead, py + fs.fwd[i + 1]! * cameraTest.ahead, pz + fs.fwd[i + 2]! * cameraTest.ahead);
     camera.lookAt(tgt);
     camera.updateMatrixWorld();
     return;
@@ -103,9 +106,9 @@ export function applyCameraShake(camera: Camera, dt: number, rumble = 0): void {
     state.offset.y += BOOST_FRAMING.up * pull;
     camera.position.add(state.offset);
     state.applied = true;
-    const fs = frameShared;
-    aim.set(fs.pos[0]! + fs.fwd[0]! * 5, fs.pos[1]! + fs.fwd[1]! * 5, fs.pos[2]! + fs.fwd[2]! * 5);
-    tgt.lerp(aim, BOOST_FRAMING.tilt * pull);
+    // tip toward the local player's own seal (online the player is rarely seat 0)
+    // a far or non-finite aim (no frame for the seat yet, a correction snap) never turns the view
+    if (boostAim(frameShared.pos, frameShared.fwd, PLAYER_SEAT, camera.position, aim)) tgt.lerp(aim, BOOST_FRAMING.tilt * pull);
     camera.lookAt(tgt);
   }
   const trauma = Math.min(1, frameShared.shake);

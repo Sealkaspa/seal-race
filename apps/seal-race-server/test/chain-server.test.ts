@@ -225,9 +225,16 @@ test('GET /play/deposit/wallet: the signed-in wallet\'s own coins from the node 
   r.node.fund(p2pkScriptOf(a.pk), 27_200_000n);
   r.node.fund(p2pkScriptOf(a.pk), 73_160_000n);
   r.node.fund(p2pkScriptOf(new Tab().pk), 5_000_000_000n); // someone else's
-  const w = (await r.game.http('GET', '/play/deposit/wallet', a.address, null, '1.1.1.1')) as { coins: string[]; more: boolean };
+  const w = (await r.game.http('GET', '/play/deposit/wallet', a.address, null, '1.1.1.1')) as { coins: string[]; more: boolean; utxos: { txid: string; index: number; amount: string; daaScore: string }[] };
   assert.deepEqual(w.coins.sort(), ['27200000', '73160000']);
   assert.equal(w.more, false);
+  // the same coins with their outpoints (a Kastle payment is built from them in the tab)
+  assert.deepEqual(w.utxos.map((u) => u.amount).sort(), ['27200000', '73160000']);
+  for (const u of w.utxos) {
+    assert.match(u.txid, /^[0-9a-f]{64}$/);
+    assert.ok(Number.isInteger(u.index) && u.index >= 0);
+    assert.match(u.daaScore, /^\d+$/);
+  }
 });
 
 test('deposits: coins are tracked by outpoint (a coin paid to the address by someone else never becomes the head); the gate closes an hour before expiry', async () => {

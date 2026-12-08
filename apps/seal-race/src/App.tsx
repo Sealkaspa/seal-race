@@ -23,6 +23,7 @@ import { whenLobbyLoaded } from './render/models/manifest';
 import { useIdLite } from './identity/lite';
 import { ShareDialog } from './share/ShareDialog';
 import { EmoteLayer } from './ui/emotes/EmotePicker'; // EMOTES
+import { watchContext } from './render/look/contextWatch';
 // The race (its scene, both tracks' code and the off-screen race prep) is a
 // separate chunk: the lobby's JS is parsed and drawn first, then this loads.
 const Scene = lazy(() => import('./render/Scene').then((m) => ({ default: m.Scene })));
@@ -53,7 +54,7 @@ export function App() {
         // the 30 fps mode: render/pacing.tsx advances the loop on every 2nd vsync (the sim stays at 60 Hz)
         frameloop={capped || paused ? 'never' : 'always'}
         // the startup prior reads the page's own context before the first frame (no second context)
-        onCreated={(st) => { onRendererReady(st.gl); perfsimRenderer(st.gl); }}
+        onCreated={(st) => { onRendererReady(st.gl); perfsimRenderer(st.gl); watchContext(st.gl); }}
       >
         <FramePacer paused={paused} />
         {inLobby ? <><LobbyScene /><Suspense fallback={null}><RacePrep /></Suspense></> : <Suspense fallback={null}><Scene /></Suspense>}

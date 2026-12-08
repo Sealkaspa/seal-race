@@ -102,6 +102,25 @@ test('sign-in: only P2PK addresses of this network', () => {
   refused(() => s.challenge({ address: p2sh.replace(/.$/, 'x') }, ORIGIN), 'bad-request');
 });
 
+test('sign-in: a signature made by the Kaspa SDK\'s signMessage (what Kastle calls: kaspa-wasm `signMessage({ message, privateKey })`, aux randomness on) opens a session, on testnet 10 and mainnet', async () => {
+  const { loadKaspaSdk } = await import('@kassealhq/sdk/node');
+  const sdk = loadKaspaSdk() as unknown as {
+    PrivateKey: new (hex: string) => { toKeypair(): { toAddress(n: string): { toString(): string } } };
+    signMessage(v: { message: string; privateKey: unknown }): string;
+  };
+  for (const network of ['testnet-10', 'mainnet'] as const) {
+    const sk = new sdk.PrivateKey('b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfef'); // a throwaway key (a BIP-340 test vector)
+    const address = sk.toKeypair().toAddress(network).toString();
+    const s = new PlaySessions({ network, secret: SECRET, allowedOrigins: [ORIGIN], clock: () => 1_800_000_000_000 });
+    const c = s.challenge({ address }, ORIGIN);
+    const signature = sdk.signMessage({ message: c.message, privateKey: sk });
+    assert.match(signature, /^[0-9a-f]{128}$/, 'a 64-byte Schnorr signature in hex');
+    assert.equal(s.open({ address, nonce: c.nonce, expiresMs: c.expiresMs, signature }, ORIGIN).address, address);
+    // another signature of the same challenge (other aux randomness) still verifies, but the nonce is spent
+    refused(() => s.open({ address, nonce: c.nonce, expiresMs: c.expiresMs, signature: sdk.signMessage({ message: c.message, privateKey: sk }) }, ORIGIN), 'session-replay');
+  }
+});
+
 // ---------------------------------------------------------------- session handling
 
 test('session tokens: tampered, foreign-secret, or other-address tokens are not sessions', () => {

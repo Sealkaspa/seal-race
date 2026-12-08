@@ -19,7 +19,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Color, HalfFloatType, Uniform, Vector2 } from 'three';
-import type { WebGLRenderTarget, WebGLRenderer } from 'three';
+import type { Material, WebGLRenderTarget, WebGLRenderer } from 'three';
 import {
   BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect,
   ToneMappingMode, VignetteEffect,
@@ -29,6 +29,7 @@ import { LIGHT_PRESETS, lookZone } from './Lighting';
 import type { LightPreset, LookTrack } from './Lighting';
 import { useLookQuality } from './quality';
 import { LookComposer } from './composer';
+import { FinitePass, nanTestMesh } from './finitePass';
 import { raceWarm, warmPostChain } from '../warm';
 // the one runtime controller decides the buffer scale, AO off and the MSAA cap (look/governor.tsx)
 import { governorPost, renderScale } from './governor';
@@ -102,8 +103,12 @@ class GradeEffect extends Effect {
   }
 }
 
-/** Test switches (profiling only): AO off, MSAA override, post chain off. */
-export const postDebug = { aoOff: false, msaa: -1, off: false, level: 0, composer: null as EffectComposer | null };
+/**
+ * Test switches (profiling only): AO off, MSAA override, post chain off; `finiteOff` drops the NaN/Inf guard pass,
+ * `nanTest` draws a NaN quad in front of the camera (to check the guard in a browser).
+ */
+export const postDebug = { aoOff: false, msaa: -1, off: false, level: 0, composer: null as EffectComposer | null, finiteOff: false, nanTest: false };
+if (typeof window !== 'undefined') (window as unknown as { __sealPost?: typeof postDebug }).__sealPost = postDebug;
 
 /** The composer's buffers and passes at `scale` x the drawing buffer (EffectComposer.setSize without resizing the canvas). */
 function scaleComposer(c: EffectComposer, gl: WebGLRenderer, scale: number): void {
@@ -130,6 +135,8 @@ export function PostFX({ track = 'glacier', enabled = true }: { track?: LookTrac
   const gradeRef = useRef<GradeEffect | null>(null);
   const blurRef = useRef<SpeedBlurEffect | null>(null);
   const blurLevel = useRef(0);
+  const finiteRef = useRef<FinitePass | null>(null);
+  const nanMesh = useRef<ReturnType<typeof nanTestMesh> | null>(null);
   const [aoCtor, setAoCtor] = useState<null | (new (...a: unknown[]) => AoPass)>(null);
   const aoRef = useRef<AoPass | null>(null);
 
@@ -163,6 +170,11 @@ export function PostFX({ track = 'glacier', enabled = true }: { track?: LookTrac
       // the runtime controller toggles this flag; the chain is never rebuilt mid-race (a rebuild recompiles every pass: seconds of stall)
       aoRef.current = ao;
     }
+    // the scene buffer must hold finite numbers before the bloom and the speed blur read it: one NaN or Inf pixel
+    // (a shader's pow() of a negative, a normalize(0)) became large black blocks through the bloom's mip chain
+    const finite = new FinitePass();
+    c.addPass(finite);
+    finiteRef.current = finite;
     // quality profile (look/profile.ts): bloom levels (0 = none), and the anti-aliasing. FXAA ('lite' chain, Low)
     // goes FIRST in the one merged pass, because it resamples the scene buffer around each pixel; SMAA
     // (Medium) is its own pass after the colour pass; MSAA is in the scene buffer.
@@ -196,6 +208,15 @@ export function PostFX({ track = 'glacier', enabled = true }: { track?: LookTrac
   }, [gl, scene, camera, q, p, aoCtor]);
 
   useEffect(() => () => composer.dispose(), [composer]);
+  // the test NaN quad (postDebug.nanTest) leaves with the scene
+  useEffect(() => () => {
+    const m = nanMesh.current;
+    if (!m) return;
+    m.removeFromParent();
+    m.geometry.dispose();
+    (m.material as Material).dispose();
+    nanMesh.current = null;
+  }, [scene]);
   // the chain's own programs compile in parallel before its first render (a rebuilt chain waits the same way:
   // the last frame stays up for a moment instead of the page stalling)
   const postReady = useRef<EffectComposer | null>(null);
@@ -218,6 +239,13 @@ export function PostFX({ track = 'glacier', enabled = true }: { track?: LookTrac
     if (aoRef.current) aoRef.current.enabled = !gp.aoOff && !postDebug.aoOff;
     postDebug.composer = composer;
     postDebug.level = gp.aoOff ? (gp.msaaCap < q.msaa ? 2 : 1) : 0;
+    if (finiteRef.current) finiteRef.current.enabled = !postDebug.finiteOff;
+    if (postDebug.nanTest || nanMesh.current) {
+      if (postDebug.nanTest && !nanMesh.current) { nanMesh.current = nanTestMesh(); scene.add(nanMesh.current); }
+      const nm = nanMesh.current!;
+      nm.visible = postDebug.nanTest;
+      if (nm.visible) { nm.position.set(0, 0, -2).applyMatrix4(camera.matrixWorld); nm.quaternion.copy(camera.quaternion); }
+    }
     const wantMsaa = postDebug.msaa >= 0 ? postDebug.msaa : Math.min(gp.msaaCap, q.msaa);
     if (composer.multisampling !== wantMsaa) composer.multisampling = wantMsaa;
     const ex = exposureRef.current;

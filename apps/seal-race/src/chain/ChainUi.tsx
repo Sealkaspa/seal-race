@@ -21,7 +21,7 @@ import * as chainStore from './store';
 import { KaspaMark, WALLET_INSTALL, WALLET_LOGO, WalletGuide } from '../identity/IdentityUi';
 import { signIn, signOut, setAdult, toast, useIdentity, openSignIn } from '../identity/store';
 import { mismatchOf, mismatchText, setMismatch, useWalletWatch } from '../identity/walletWatch';
-import { installedWallets, readWallet, WALLET_LABEL, watchWallet } from '../identity/wallets';
+import { installedWallets, readWallet, WALLET_IDS, WALLET_LABEL, watchWallet } from '../identity/wallets';
 import type { WalletId } from '../identity/wallets';
 import { loadIdentity, useIdLite } from '../identity/lite';
 import { createPrivateRoom, joinLobby, joinWithCode, openMenu, quickRace, useLobby } from '../lobby/store';
@@ -211,7 +211,7 @@ function WalletGate() {
                 <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> I am 18 or older
               </label>
               <div className="id-wallet-list">
-                {(['kasware', 'kaspire'] as WalletId[]).map((w) => {
+                {WALLET_IDS.map((w) => {
                   const has = wallets.includes(w);
                   return (
                     <div key={w} className={`id-wallet-row ${has ? '' : 'missing'}`}>

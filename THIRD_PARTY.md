@@ -9,9 +9,9 @@ below, each under its own licence.
 | --- | --- | --- | --- |
 | Nunito (Black, Bold, ExtraBold) | `apps/seal-race-server/assets/og/*.ttf` (share cards) | SIL Open Font License 1.1 (`OFL-Nunito.txt`) | https://github.com/googlefonts/nunito |
 | Basis Universal transcoder | `apps/seal-race/public/textures/basis/` | Apache-2.0 | from three.js (`examples/jsm/libs/basis`), https://github.com/BinomialLLC/basis_universal |
-| rusty-kaspa WASM SDK | inside the `@kassealhq/sdk` npm package (loaded for Shop purchases) | ISC (see the package's `THIRD_PARTY_NOTICES`) | https://github.com/kaspanet/rusty-kaspa |
+| rusty-kaspa WASM SDK | inside the `@kassealhq/sdk` npm package (loaded for Shop purchases and Kastle payments) | ISC (see the package's `THIRD_PARTY_NOTICES`) | https://github.com/kaspanet/rusty-kaspa |
 | Kaspa logo | `apps/seal-race/public/brand/kaspa-logo*.{png,webp}`, `kaspa-mark.png`, the 3-D logo models | trademark of its owner, not licensed under MIT | https://kaspa.org |
-| KasWare and Kaspire logos | `apps/seal-race/public/brand/wallets/` | trademarks of their owners, not licensed under MIT; shown to identify the wallets | https://kasware.xyz, https://kaspire.kaslab.space |
+| KasWare, Kaspire and Kastle logos | `apps/seal-race/public/brand/wallets/` | trademarks of their owners, not licensed under MIT; shown to identify the wallets | https://kasware.xyz, https://kaspire.kaslab.space, https://kastle.cc |
 
 ## Game assets
 

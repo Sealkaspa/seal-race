@@ -27,7 +27,7 @@ protocol, the Kaspa chain library and the two Silverscript covenants it uses.
 - **Rendering** with three.js and React Three Fiber: KTX2 textures, meshopt-compressed models with LODs, an adaptive
   quality ladder, post-processing, weather and a lobby scene.
 - **Procedural audio**: every sound and the music are synthesised in code at load; the game ships no audio files.
-- **Kaspa identity** (optional): wallet sign-in with KasWare or Kaspire, season leaderboards, badges, a cosmetics shop
+- **Kaspa identity** (optional): wallet sign-in with KasWare, Kaspire or Kastle, season leaderboards, badges, a cosmetics shop
   and share cards.
 - **Race on Kaspa** (optional): a session deposit per player, every move and chat line recorded as a Kaspa
   transaction, refunds that need no keeper. Chat lines sent there are recorded publicly and permanently on Kaspa (a

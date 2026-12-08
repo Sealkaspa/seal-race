@@ -23,7 +23,7 @@ import {
 } from 'three';
 import { Box3, Sphere } from 'three';
 import type { BufferGeometry, Camera, IUniform, InstancedMesh, Material, Mesh, Object3D, Scene, Texture, WebGLRenderer } from 'three';
-import { LOOK_TIME } from './core';
+import { LOOK_TIME } from './core.ts';
 
 const black = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, RGBAFormat, UnsignedByteType);
 black.needsUpdate = true;
@@ -284,6 +284,11 @@ export function reflectBeforeRender(renderer: WebGLRenderer, scene: Scene, camer
   const prevXr = renderer.xr.enabled;
   renderer.xr.enabled = false;
   renderer.shadowMap.autoUpdate = false;
+  // a reflective surface the mirror camera still draws (one not drawn by the main camera lately, e.g. the dive
+  // floor under the lake) must not sample the target being drawn: a feedback loop, undefined pixels (Chrome drops
+  // the draw with GL_INVALID_OPERATION). In the mirror pass every reflective surface uses the environment map.
+  REFL.on.value = 0;
+  REFL.tex.value = black;
   try {
     renderer.setRenderTarget(target);
     renderer.state.buffers.depth.setMask(true);

@@ -77,6 +77,14 @@ interface RaceChain {
 
 /** Late catch-up records are taken this long after the race ended. */
 const LATE_MS = 5 * 60_000;
+/** One coin of the signed-in wallet in `GET /play/deposit/wallet` (sompi and DAA score as decimal strings). */
+export interface WalletUtxoWire {
+  txid: string;
+  index: number;
+  amount: string;
+  daaScore: string;
+}
+
 /** `GET /play/deposit/wallet` answers a wallet of up to this many coins. */
 const WALLET_COINS_MAX = 500;
 
@@ -257,10 +265,17 @@ export class ChainGame {
    * BEFORE the wallet opens whether a payment of an amount can be built (a change too small for KIP-9 storage mass is
    * refused by the wallet, e.g. 1 KAS from coins of 0.27 + 0.73 KAS). Public data. A wallet of more than
    * WALLET_COINS_MAX coins gets none and `more` (the tab then does not check: such a wallet compounds first anyway).
+   * `utxos` lists the same coins with their outpoints: a Kastle payment is built in the tab from them and signed and
+   * broadcast by Kastle (`signAndBroadcastTx`), since Kastle's own send is not documented to us.
    */
-  async walletCoins(address: string): Promise<{ coins: string[]; more: boolean }> {
-    const all = (await this.node.utxos([address])).filter((u) => u.address === address).map((u) => u.amount.toString());
-    return all.length > WALLET_COINS_MAX ? { coins: [], more: true } : { coins: all, more: false };
+  async walletCoins(address: string): Promise<{ coins: string[]; more: boolean; utxos: WalletUtxoWire[] }> {
+    const own = (await this.node.utxos([address])).filter((u) => u.address === address);
+    if (own.length > WALLET_COINS_MAX) return { coins: [], more: true, utxos: [] };
+    return {
+      coins: own.map((u) => u.amount.toString()),
+      more: false,
+      utxos: own.map((u) => ({ txid: u.outpoint.txid, index: u.outpoint.index, amount: u.amount.toString(), daaScore: u.daaScore.toString() })),
+    };
   }
 
   /** Refresh the cached virtual DAA score (the expiry gate). */
